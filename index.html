@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nordic Ledger | 2026 支出控管</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #F7F9FB; }
+        .nordic-blue { background-color: #A3C1DA; }
+        .nordic-green { background-color: #829481; }
+        .glass-card { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(10px); }
+        /* 隱藏滾動條但保持功能 */
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('daily');
+            const [transactions, setTransactions] = useState(() => {
+                const saved = localStorage.getItem('expenses_2026');
+                return saved ? JSON.parse(saved) : [];
+            });
+
+            const [formData, setFormData] = useState({
+                date: new Date().toISOString().split('T')[0],
+                desc: '',
+                amount: '',
+                category: '吃飯',
+                paymentMethod: '現金'
+            });
+
+            // 儲存資料到本地 (取代 Firebase 以便直接運行)
+            useEffect(() => {
+                localStorage.setItem('expenses_2026', JSON.stringify(transactions));
+            }, [transactions]);
+
+            // 固定支出數據
+            const recurringExpenses = [
+                { name: "流浪貓捐款", amount: 600, bank: "永豐", date: "每月" },
+                { name: "燒燙傷協會", amount: 1000, bank: "玉山", date: "每月" },
+                { name: "手機分期", amount: 6650, bank: "星展", date: "至 2026/03" },
+                { name: "美容儀", amount: 708, bank: "星展", date: "至 2026/10" },
+                { name: "App 訂閱費", amount: 310, bank: "星展", date: "每月" },
+            ];
+
+            const stats = useMemo(() => {
+                const lifeSpending = transactions.reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
+                const fixedTotal = recurringExpenses.reduce((sum, r) => sum + r.amount, 0);
+                const bankSummary = { "現金": 0, "信用卡：玉山": 0, "信用卡：星展": 0, "信用卡：永豐": 0, "匯款": 0 };
+                
+                transactions.forEach(t => {
+                    if (bankSummary[t.paymentMethod] !== undefined) bankSummary[t.paymentMethod] += parseFloat(t.amount);
+                });
+                // 加入固定支出到銀行統計
+                recurringExpenses.forEach(r => {
+                    const key = `信用卡：${r.bank}`;
+                    if (bankSummary[key] !== undefined) bankSummary[key] += r.amount;
+                });
+
+                return { lifeSpending, fixedTotal, totalOut: lifeSpending + fixedTotal, bankSummary };
+            }, [transactions]);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (!formData.desc || !formData.amount) return;
+                const newTx = { ...formData, id: Date.now() };
+                setTransactions([newTx, ...transactions]);
+                setFormData({ ...formData, desc: '', amount: '' });
+            };
+
+            const removeTx = (id) => {
+                setTransactions(transactions.filter(t => t.id !== id));
+            };
+
+            return (
+                <div className="min-h-screen max-w-md mx-auto pb-20">
+                    <header className="p-8 text-center">
+                        <h1 className="text-xl font-light tracking-[0.3em] text-gray-500 uppercase">2026 支出控管</h1>
+                        <div className="flex mt-6 bg-white rounded-2xl p-1 shadow-sm border border-gray-100">
+                            <button onClick={() => setActiveTab('daily')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${activeTab === 'daily' ? 'bg-[#A3C1DA] text-white' : 'text-gray-400'}`}>日常記帳</button>
+                            <button onClick={() => setActiveTab('summary')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${activeTab === 'summary' ? 'bg-[#A3C1DA] text-white' : 'text-gray-400'}`}>每月總結</button>
+                        </div>
+                    </header>
+
+                    <main className="px-6 space-y-6">
+                        {activeTab === 'daily' ? (
+                            <>
+                                {/* 預算卡片 */}
+                                <div className={`p-6 rounded-[2.5rem] shadow-sm border transition-all ${stats.lifeSpending >= 18000 ? 'bg-red-50 border-red-100' : 'bg-white border-gray-50'}`}>
+                                    <p className="text-[10px] tracking-widest text-gray-400 uppercase mb-1">本月日常預算 ($18,000)</p>
+                                    <div className="flex justify-between items-end">
+                                        <h2 className={`text-3xl font-bold ${stats.lifeSpending >= 18000 ? 'text-red-400' : 'text-blue-900'}`}>${stats.lifeSpending.toLocaleString()}</h2>
+                                        <span className="text-xs text-gray-400">剩餘 {Math.max(0, 18000 - stats.lifeSpending).toLocaleString()}</span>
+                                    </div>
+                                    <div className="w-full bg-gray-100 h-1.5 rounded-full mt-4 overflow-hidden">
+                                        <div className={`h-full transition-all duration-1000 ${stats.lifeSpending >= 18000 ? 'bg-red-300' : 'bg-[#A3C1DA]'}`} style={{ width: `${Math.min((stats.lifeSpending/18000)*100, 100)}%` }}></div>
+                                    </div>
+                                </div>
+
+                                {/* 表單 */}
+                                <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-gray-50">
+                                    <form onSubmit={handleSubmit} className="space-y-3">
+                                        <input type="date" value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} className="w-full bg-gray-50 rounded-xl p-3 text-sm outline-none border border-transparent focus:border-blue-100" />
+                                        <input type="text" placeholder="描述：例如 美甲、聚餐" value={formData.desc} onChange={e => setFormData({...formData, desc: e.target.value})} className="w-full bg-gray-50 rounded-xl p-3 text-sm outline-none border border-transparent focus:border-blue-100" />
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <input type="number" placeholder="金額" value={formData.amount} onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full bg-gray-50 rounded-xl p-3 text-sm outline-none" />
+                                            <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full bg-gray-50 rounded-xl p-3 text-sm outline-none">
+                                                <option value="吃飯">🍴 吃飯</option>
+                                                <option value="電話費">📱 電話費</option>
+                                                <option value="交通">🚗 交通</option>
+                                                <option value="美甲">💅 美甲</option>
+                                                <option value="娛樂">🎬 娛樂</option>
+                                                <option value="聚餐">🥂 聚餐</option>
+                                                <option value="運動">🏃 運動</option>
+                                                <option value="購物">🛍️ 購物</option>
+                                                <option value="其他">🌀 其他</option>
+                                            </select>
+                                        </div>
+                                        <select value={formData.paymentMethod} onChange={e => setFormData({...formData, paymentMethod: e.target.value})} className="w-full bg-gray-50 rounded-xl p-3 text-sm outline-none">
+                                            <option value="現金">💵 現金</option>
+                                            <option value="信用卡：玉山">💳 信用卡：玉山</option>
+                                            <option value="信用卡：星展">💳 信用卡：星展</option>
+                                            <option value="信用卡：永豐">💳 信用卡：永豐</option>
+                                            <option value="匯款">🏦 匯款</option>
+                                        </select>
+                                        <button className="w-full bg-[#A3C1DA] text-white py-4 rounded-xl text-sm font-bold shadow-md active:scale-95 transition-all">新增紀錄</button>
+                                    </form>
+                                </div>
+
+                                {/* 列表 */}
+                                <div className="space-y-3">
+                                    {transactions.map(t => (
+                                        <div key={t.id} className="bg-white p-4 rounded-2xl flex justify-between items-center border border-gray-50 shadow-sm group">
+                                            <div className="text-left">
+                                                <p className="text-sm font-medium text-gray-700">{t.desc}</p>
+                                                <p className="text-[10px] text-gray-400">{t.date} · {t.category} · {t.paymentMethod.replace('信用卡：','')}</p>
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-sm font-bold text-gray-600">${parseFloat(t.amount).toLocaleString()}</span>
+                                                <button onClick={() => removeTx(t.id)} className="text-gray-300 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-all">✕</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        ) : (
+                            <div className="space-y-6">
+                                {/* 總結卡片 */}
+                                <div className="nordic-blue p-8 rounded-[2.5rem] text-white shadow-xl">
+                                    <p className="text-[10px] tracking-widest uppercase opacity-70 mb-2">本月支出權重</p>
+                                    <h2 className="text-4xl font-light">${stats.totalOut.toLocaleString()}</h2>
+                                    <div className="grid grid-cols-2 mt-6 pt-6 border-t border-white/20">
+                                        <div>
+                                            <p className="text-[10px] opacity-60">日常消費</p>
+                                            <p className="text-lg font-medium">${stats.lifeSpending.toLocaleString()}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] opacity-60">固定支出</p>
+                                            <p className="text-lg font-medium">${stats.fixedTotal.toLocaleString()}</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 固定支出列表 */}
+                                <div className="bg-white p-6 rounded-[2rem] border border-gray-100">
+                                    <h3 className="text-xs font-bold text-gray-400 tracking-widest mb-4">固定義務清單</h3>
+                                    {recurringExpenses.map((r, i) => (
+                                        <div key={i} className="flex justify-between py-3 border-b border-gray-50 last:border-0 text-left">
+                                            <div>
+                                                <p className="text-sm text-gray-600">{r.name}</p>
+                                                <p className="text-[10px] text-gray-400">{r.bank} · {r.date}</p>
+                                            </div>
+                                            <span className="text-sm font-bold text-gray-500">${r.amount.toLocaleString()}</span>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* 支付管道權重 */}
+                                <div className="bg-white p-6 rounded-[2rem] border border-gray-100">
+                                    <h3 className="text-xs font-bold text-gray-400 tracking-widest mb-4">支付管道統計</h3>
+                                    {Object.entries(stats.bankSummary).map(([name, val]) => (
+                                        <div key={name} className="mb-4 last:mb-0">
+                                            <div className="flex justify-between text-xs mb-1">
+                                                <span>{name}</span>
+                                                <span className="font-bold">${val.toLocaleString()}</span>
+                                            </div>
+                                            <div className="w-full bg-gray-50 h-1 rounded-full overflow-hidden">
+                                                <div className="bg-[#A3C1DA] h-full" style={{ width: `${(val/stats.totalOut)*100}%` }}></div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
